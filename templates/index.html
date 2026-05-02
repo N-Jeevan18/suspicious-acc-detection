@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Behavior Analytics</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e7ecf3;
+      --muted: #8b9bb4;
+      --accent: #3d8bfd;
+      --danger: #f85149;
+      --warn: #d29922;
+      --ok: #3fb950;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.5rem;
+      line-height: 1.5;
+    }
+    h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+    h2 { font-size: 1.1rem; color: var(--muted); font-weight: 600; margin-top: 2rem; }
+    a { color: var(--accent); }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1rem;
+    }
+    .meta {
+      background: var(--panel);
+      padding: 1rem 1.25rem;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .meta strong { color: var(--text); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    input[type="search"], input[type="number"], select {
+      background: var(--panel);
+      border: 1px solid #304057;
+      color: var(--text);
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+    }
+    button, .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-block;
+    }
+    button.secondary { background: #30363d; }
+    .err {
+      background: #3d1f1f;
+      color: #ffb4ab;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+    .wrap { overflow-x: auto; border-radius: 10px; border: 1px solid #304057; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      background: var(--panel);
+    }
+    th, td { padding: 0.55rem 0.65rem; text-align: left; border-bottom: 1px solid #304057; }
+    th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; }
+    tr:hover td { background: #222c3d; }
+    .Normal { color: var(--ok); font-weight: 600; }
+    .Medium { color: var(--warn); font-weight: 600; }
+    .High { color: var(--danger); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      background: #30363d;
+    }
+    .badge.bad { background: #4a1e1e; color: #ffb4ab; }
+    .why { max-width: 320px; font-size: 0.78rem; color: var(--muted); }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; margin-top: 1rem; }
+    .chart-box {
+      background: var(--panel);
+      border-radius: 10px;
+      padding: 1rem;
+      border: 1px solid #304057;
+    }
+    .chart-box canvas { max-height: 320px; }
+    form.inline { display: inline-flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>User Behavior Analytics</h1>
+      <div style="color:var(--muted);font-size:0.9rem;">
+        Isolation Forest + Local Outlier Factor + rule engine (PCA for 2D view only)
+      </div>
+    </div>
+    <div>
+      <a class="btn secondary" href="{{ url_for('history') }}">Run history</a>
+      <a class="btn secondary" href="{{ url_for('export_latest_csv') }}">Export CSV</a>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="err">{{ error }}</div>
+  {% endif %}
+
+  {% if run_meta %}
+  <div class="meta">
+    <strong>Run #{{ run_meta.id }}</strong> · {{ run_meta.created_at }} ·
+    source: {{ run_meta.source_filename or "—" }} ·
+    rows: {{ run_meta.row_count }} ·
+    suspicious: {{ run_meta.anomaly_count }}
+    {% if run_meta.params and run_meta.params.get('algorithm') %}
+    · {{ run_meta.params.algorithm }}
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <h2>Upload &amp; re-run</h2>
+  <div class="toolbar">
+    <form class="inline" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+      <input type="file" name="file" accept=".csv" required>
+      <button type="submit">Upload CSV</button>
+    </form>
+    <form class="inline" action="{{ url_for('reanalyze') }}" method="post">
+      <button type="submit" class="secondary">Re-analyze default CSV</button>
+    </form>
+  </div>
+
+  <h2>Filters</h2>
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="Search user_id…">
+    <select id="riskFilter">
+      <option value="">All risk levels</option>
+      <option value="Normal">Normal</option>
+      <option value="Medium">Medium</option>
+      <option value="High">High</option>
+    </select>
+    <label><input type="checkbox" id="susOnly"> Suspicious only</label>
+  </div>
+
+  <div class="wrap">
+    <table id="tbl">
+      <thead>
+        <tr>
+          <th data-k="user_id">User</th>
+          <th data-k="location">Location</th>
+          <th data-k="action_count">Actions</th>
+          <th data-k="orders">Orders</th>
+          <th data-k="cancellations">Canc.</th>
+          <th data-k="failed_login_count">Failed logins</th>
+          <th data-k="distinct_locations_7d">Locs 7d</th>
+          <th data-k="night_login_ratio">Night %</th>
+          <th data-k="session_count">Sessions</th>
+          <th data-k="risk_percent">Risk</th>
+          <th data-k="suspicious">Flags</th>
+          <th>Why flagged</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        {% for user in users %}
+        <tr
+          data-idx="{{ loop.index0 }}"
+          data-user="{{ user.user_id }}"
+          data-risk="{{ user.risk_label }}"
+          data-susp="{{ '1' if user.suspicious else '0' }}"
+        >
+          <td>{{ user.user_id }}</td>
+          <td>{{ user.location }}</td>
+          <td>{{ user.action_count }}</td>
+          <td>{{ user.orders }}</td>
+          <td>{{ user.cancellations }}</td>
+          <td>{{ user.failed_login_count }}</td>
+          <td>{{ user.distinct_locations_7d }}</td>
+          <td>{{ "%.2f"|format(user.night_login_ratio) }}</td>
+          <td>{{ user.session_count }}</td>
+          <td class="{{ user.risk_label }}">{{ user.risk_percent }}%</td>
+          <td>
+            {% if user.suspicious %}<span class="badge bad">SUSPICIOUS</span>{% else %}<span class="badge">ok</span>{% endif %}
+            {% if user.if_outlier %}<span class="badge">IF</span>{% endif %}
+            {% if user.lof_outlier %}<span class="badge">LOF</span>{% endif %}
+          </td>
+          <td class="why">{{ user.why_flagged }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Charts</h2>
+  <div class="charts">
+    <div class="chart-box">
+      <canvas id="pcaChart"></canvas>
+    </div>
+    <div class="chart-box">
+      <canvas id="riskChart"></canvas>
+    </div>
+  </div>
+
+  {% if users and users|length > 0 %}
+  <p style="color:var(--muted);font-size:0.85rem;margin-top:1.5rem;">
+    Static plots: <a href="/static/histogram.png">histograms</a> ·
+    <a href="/static/pca_anomaly.png">PCA scatter (PNG)</a>
+  </p>
+  {% endif %}
+
+  <script id="chart-data" type="application/json">{{ chart_points | tojson }}</script>
+  <script id="rows-json" type="application/json">{{ users | tojson }}</script>
+  <script>
+    const chartPoints = JSON.parse(document.getElementById('chart-data').textContent || '[]');
+    const rowData = JSON.parse(document.getElementById('rows-json').textContent || '[]');
+    const tbody = document.getElementById('tbody');
+    const q = document.getElementById('q');
+    const riskFilter = document.getElementById('riskFilter');
+    const susOnly = document.getElementById('susOnly');
+
+    function applyFilters() {
+      const term = (q.value || '').trim().toLowerCase();
+      const rf = riskFilter.value;
+      const onlySus = susOnly.checked;
+      tbody.querySelectorAll('tr').forEach(tr => {
+        const uid = String(tr.dataset.user || '');
+        const risk = tr.dataset.risk || '';
+        const sus = tr.dataset.susp === '1';
+        let ok = true;
+        if (term && !uid.includes(term)) ok = false;
+        if (rf && risk !== rf) ok = false;
+        if (onlySus && !sus) ok = false;
+        tr.style.display = ok ? '' : 'none';
+      });
+    }
+    q.addEventListener('input', applyFilters);
+    riskFilter.addEventListener('change', applyFilters);
+    susOnly.addEventListener('change', applyFilters);
+
+    let sortDir = 1;
+    let sortKey = 'user_id';
+    document.querySelectorAll('#tbl th[data-k]').forEach(th => {
+      th.addEventListener('click', () => {
+        const k = th.dataset.k;
+        sortDir = sortKey === k ? -sortDir : 1;
+        sortKey = k;
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.sort((a, b) => {
+          const ia = parseInt(a.dataset.idx, 10);
+          const ib = parseInt(b.dataset.idx, 10);
+          const ja = rowData[ia] || {};
+          const jb = rowData[ib] || {};
+          let va = ja[k], vb = jb[k];
+          if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir;
+          return String(va ?? '').localeCompare(String(vb ?? '')) * sortDir;
+        });
+        rows.forEach(r => tbody.appendChild(r));
+      });
+    });
+
+    const normal = chartPoints.filter(p => !p.suspicious);
+    const susp = chartPoints.filter(p => p.suspicious);
+    const ctx = document.getElementById('pcaChart');
+    if (ctx && chartPoints.length) {
+      new Chart(ctx, {
+        type: 'scatter',
+        data: {
+          datasets: [
+            {
+              label: 'Normal',
+              data: normal.map(p => ({ x: p.x, y: p.y })),
+              backgroundColor: 'rgba(63, 185, 80, 0.55)',
+            },
+            {
+              label: 'Suspicious',
+              data: susp.map(p => ({ x: p.x, y: p.y })),
+              backgroundColor: 'rgba(248, 81, 73, 0.75)',
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            title: { display: true, text: 'PCA projection (interactive)', color: '#8b9bb4' },
+            legend: { labels: { color: '#8b9bb4' } },
+          },
+          scales: {
+            x: { title: { display: true, text: 'PC1', color: '#8b9bb4' }, ticks: { color: '#8b9bb4' }, grid: { color: '#304057' } },
+            y: { title: { display: true, text: 'PC2', color: '#8b9bb4' }, ticks: { color: '#8b9bb4' }, grid: { color: '#304057' } },
+          },
+        },
+      });
+    }
+
+    const rows = rowData;
+    const riskCtx = document.getElementById('riskChart');
+    if (riskCtx && rows.length) {
+      const labels = rows.map(r => String(r.user_id));
+      const vals = rows.map(r => r.risk_percent);
+      const colors = rows.map(r =>
+        r.risk_label === 'High' ? 'rgba(248, 81, 73, 0.8)' :
+        r.risk_label === 'Medium' ? 'rgba(210, 153, 34, 0.8)' :
+        'rgba(63, 185, 80, 0.65)');
+      new Chart(riskCtx, {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Risk %', data: vals, backgroundColor: colors }] },
+        options: {
+          responsive: true,
+          plugins: {
+            title: { display: true, text: 'Risk score by user', color: '#8b9bb4' },
+            legend: { display: false },
+          },
+          scales: {
+            x: { ticks: { color: '#8b9bb4', maxRotation: 60 }, grid: { color: '#304057' } },
+            y: { beginAtZero: true, max: 100, ticks: { color: '#8b9bb4' }, grid: { color: '#304057' } },
+          },
+        },
+      });
+    }
+  </script>
+</body>
+</html>

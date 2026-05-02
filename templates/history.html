@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analysis history</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f1419; color: #e7ecf3; margin: 2rem; }
+    a { color: #3d8bfd; }
+    table { border-collapse: collapse; width: 100%; max-width: 900px; background: #1a2332; border-radius: 8px; overflow: hidden; }
+    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #304057; }
+    th { color: #8b9bb4; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <p><a href="{{ url_for('dashboard') }}">&larr; Dashboard</a></p>
+  <h1>Analysis runs</h1>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Time (UTC)</th>
+        <th>File</th>
+        <th>Rows</th>
+        <th>Suspicious</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td>{{ r.created_at }}</td>
+        <td>{{ r.source_filename or "—" }}</td>
+        <td>{{ r.row_count }}</td>
+        <td>{{ r.anomaly_count }}</td>
+        <td><a href="{{ url_for('run_detail', run_id=r.id) }}">Open</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">No runs yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>
